@@ -1,0 +1,96 @@
+campus:
+  name: "Helwan National University Campus"
+  version: "1.0"
+
+slices:
+  servers:
+    id: 1
+    queue_id: 1
+    subnet: "10.0.10.0/24"
+    bandwidth_mbps: 100
+    priority: 10
+    description: "Central Campus Data Center (Admin, Web, Database)"
+    hosts:
+      - name: "srv_admin"
+        ip: "10.0.10.1"
+        type: "restricted_admin"
+      - name: "srv_web"
+        ip: "10.0.10.2"
+        type: "public_portal"
+      - name: "srv_db"
+        ip: "10.0.10.3"
+        type: "internal_db"
+
+  staff:
+    id: 2
+    queue_id: 1
+    subnet: "10.0.20.0/24"
+    bandwidth_mbps: 50
+    priority: 8
+    description: "Deans, Faculty Members, and Academic Staff (High Priority Video)"
+
+  students:
+    id: 3
+    queue_id: 2
+    subnet: "10.0.30.0/24"
+    bandwidth_mbps: 10
+    priority: 3
+    description: "Students Wi-Fi and Study Halls"
+
+  labs:
+    id: 4
+    queue_id: 2
+    subnet: "10.0.40.0/24"
+    bandwidth_mbps: 20
+    priority: 5
+    description: "Computer Laboratories & Engineering Workstations"
+
+  cameras:
+    id: 5
+    queue_id: 3
+    subnet: "10.0.50.0/24"
+    bandwidth_mbps: 5
+    priority: 2
+    description: "IoT Security Surveillance Cameras"
+
+access_policies:
+  - from: staff
+    to: servers
+    action: allow
+
+  - from: students
+    to: servers
+    action: block
+    exceptions:
+      - dst_ip: "10.0.10.2"
+        action: allow
+
+  - from: students
+    to: staff
+    action: block
+
+  - from: students
+    to: cameras
+    action: block
+
+  - from: cameras
+    to: servers
+    action: allow
+
+  - from: cameras
+    to: students
+    action: block
+
+  - from: cameras
+    to: staff
+    action: block
+
+  - from: labs
+    to: servers
+    action: allow
+
+time_based_rules:
+  exam_mode:
+    target_slice: labs
+    action: block_external
+    active: false
