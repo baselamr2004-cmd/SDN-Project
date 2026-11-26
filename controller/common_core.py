@@ -185,15 +185,23 @@ class CommonCoreController(app_manager.RyuApp):
                 target_dp.send_msg(out)
                 return
 
-        parser = datapath.ofproto_parser
-        for p in datapath.ports.values():
-            if p.port_no != in_port and p.port_no <= datapath.ofproto.OFPP_MAX:
-                is_switch_link = any(d.get('port') == p.port_no for _, _, d in self.topo_graph.edges(datapath.id, data=True))
-                if not is_switch_link:
-                    actions = [parser.OFPActionOutput(p.port_no)]
-                    out = parser.OFPPacketOut(datapath=datapath, buffer_id=datapath.ofproto.OFP_NO_BUFFER,
-                                              in_port=in_port, actions=actions, data=pkt.data)
-                    datapath.send_msg(out)
+        for sw_dp in list(self.datapaths.values()):
+            sw_parser = sw_dp.ofproto_parser
+            for p in sw_dp.ports.values():
+                if p.port_no <= sw_dp.ofproto.OFPP_MAX:
+                    if sw_dp.id == datapath.id and p.port_no == in_port:
+                        continue
+                    is_switch_link = any(d.get('port') == p.port_no for _, _, d in self.topo_graph.edges(sw_dp.id, data=True))
+                    if not is_switch_link:
+                        actions = [sw_parser.OFPActionOutput(p.port_no)]
+                        out = sw_parser.OFPPacketOut(
+                            datapath=sw_dp,
+                            buffer_id=sw_dp.ofproto.OFP_NO_BUFFER,
+                            in_port=sw_dp.ofproto.OFPP_CONTROLLER,
+                            actions=actions,
+                            data=pkt.data
+                        )
+                        sw_dp.send_msg(out)
 
     def _install_shortest_path(self, src_ip, dst_ip, src_dpid, dst_dpid, dst_out_port, msg):
 
@@ -306,12 +314,12 @@ class RestApiController(ControllerBase):
             'links': [{'src': u, 'dst': v, 'port': d['port']} for u, v, d in self.app.topo_graph.edges(data=True)],
             'hosts': {str(k): {'switch': v[0], 'port': v[1]} for k, v in self.app.hosts.items()}
         }
-        return Response(content_type='application/json', body=json.dumps(data, indent=2))
+        return Response(content_type='application/json', text=json.dumps(data, indent=2))
 
     @route('links', '/links', methods=['GET'])
     def get_links(self, req, **kwargs):
-        return Response(content_type='application/json', body=json.dumps(self.app.link_utilization, indent=2))
+        return Response(content_type='application/json', text=json.dumps(self.app.link_utilization, indent=2))
 
     @route('flows', '/flows', methods=['GET'])
     def get_flows(self, req, **kwargs):
-        return Response(content_type='application/json', body=json.dumps(self.app.flow_stats, indent=2))
+        return Response(content_type='application/json', text=json.dumps(self.app.flow_stats, indent=2))
