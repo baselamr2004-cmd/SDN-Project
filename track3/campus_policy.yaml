@@ -53,6 +53,14 @@ slices:
     priority: 2
     description: "IoT Security Surveillance Cameras"
 
+  guest:
+    id: 6
+    queue_id: 3
+    subnet: "10.0.60.0/24"
+    bandwidth_mbps: 2
+    priority: 1
+    description: "Restricted Campus Guest Access (Public Web Portal Only)"
+
 access_policies:
   - from: staff
     to: servers
@@ -88,6 +96,29 @@ access_policies:
   - from: labs
     to: servers
     action: allow
+
+  - from: guest
+    to: servers
+    action: block
+    exceptions:
+      - dst_ip: "10.0.10.2"
+        action: allow
+
+  - from: guest
+    to: staff
+    action: block
+
+  - from: guest
+    to: students
+    action: block
+
+  - from: guest
+    to: labs
+    action: block
+
+  - from: guest
+    to: cameras
+    action: block
 
 time_based_rules:
   exam_mode:

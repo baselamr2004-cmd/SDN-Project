@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+"""Three-tier HNU smart campus Mininet topology with OVS linux-htb queues."""
 
 from mininet.topo import Topo
 from mininet.net import Mininet
@@ -8,6 +9,8 @@ from mininet.cli import CLI
 from mininet.log import setLogLevel, info
 
 class CampusSmartTopo(Topo):
+    """Builds 2 core, 3 distribution, 6 access switches and 21 slice hosts (incl. guest1)."""
+
     def build(self):
         info('*** Creating Campus Core Layer (2 Switches)\n')
         c1 = self.addSwitch('c1', protocols='OpenFlow13', dpid='0000000000000001')
@@ -81,10 +84,14 @@ class CampusSmartTopo(Topo):
         self.addLink(h_cam_gate, a6, cls=TCLink, bw=100, delay='1ms')
         self.addLink(h_cam_hall, a6, cls=TCLink, bw=100, delay='1ms')
 
-def configure_ovs_queues(net):
+        # Restricted Guest slice host attached to a5 port 7 (preserves stud1..stud5 on ports 2..6)
+        h_guest1 = self.addHost('guest1', ip='10.0.60.1/24', defaultRoute='dev guest1-eth0', mac='00:00:60:00:00:01')
+        self.addLink(h_guest1, a5, cls=TCLink, bw=100, delay='1ms')
 
+def configure_ovs_queues(net):
+    """Replace Mininet's root TCLink qdisc with active OVS linux-htb priority queues."""
     import subprocess
-    info('*** Configuring OVS linux-htb Queues (Q1: Staff Priority, Q2: Labs/Students, Q3: Cameras 5M)...\n')
+    info('*** Configuring OVS linux-htb Queues (Q1: Staff Priority, Q2: Labs/Students, Q3: Cameras/Guest 5M)...\n')
 
     for sw in net.switches:
         for intf in sw.intfList():
@@ -98,6 +105,9 @@ def configure_ovs_queues(net):
         if sw.name.startswith(('a', 'd')):
             for intf in sw.intfList():
                 if intf.name != 'lo' and intf.name != sw.name:
+                    # Remove TCLink's root htb/netem qdisc so ovs-vswitchd can attach linux-htb at tc root
+                    subprocess.run(['tc', 'qdisc', 'del', 'dev', intf.name, 'root'],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     cmd = [
                         'ovs-vsctl', '--', 'set', 'Port', intf.name, 'qos=@newqos',
                         '--', '--id=@newqos', 'create', 'QoS', 'type=linux-htb',
@@ -113,6 +123,7 @@ def configure_ovs_queues(net):
                     subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 def run(controller_ip='127.0.0.1', controller_port=6653):
+    """Start the Mininet campus network, host default routes, and OVS queues."""
     topo = CampusSmartTopo()
     net = Mininet(
         topo=topo,
@@ -127,12 +138,13 @@ def run(controller_ip='127.0.0.1', controller_port=6653):
 
     net.start()
 
+    # Assign per-host default route so inter-subnet packets reach the OpenFlow switch
     for h in net.hosts:
         h.cmd(f'ip route replace default dev {h.defaultIntf().name}')
 
     configure_ovs_queues(net)
 
-    info('*** Campus Topology running with 11 Switches and 20 Hosts across 5 Slices.\n')
+    info('*** Campus Topology running with 11 Switches and 21 Hosts across 6 Slices (incl. Guest).\n')
     info('*** Inter-slice routing enabled via SDN controller.\n')
     CLI(net)
     net.stop()

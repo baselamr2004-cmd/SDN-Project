@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+"""Automated Track 3 evaluation suite (Experiments 1-4, 5 runs each, plots + JSON)."""
 
 import json
 import os
@@ -19,6 +20,7 @@ ALL_SWITCHES = ["c1", "c2", "d1", "d2", "d3", "a1", "a2", "a3", "a4", "a5", "a6"
 NUM_RUNS = 5
 
 def get_host_pid(host_name):
+    """Locate the PID of a running Mininet host namespace by process name."""
     out = subprocess.check_output(["ps", "-eo", "pid,args"], text=True)
     suffix = f"mininet:{host_name}"
     for line in out.splitlines():
@@ -27,6 +29,7 @@ def get_host_pid(host_name):
     raise RuntimeError(f"Mininet host '{host_name}' not found. Is campus_topology.py running?")
 
 def host_cmd(host_name, cmd, timeout=20):
+    """Execute a shell command inside the named Mininet host network namespace."""
     pid = get_host_pid(host_name)
     full_cmd = ["mnexec", "-a", str(pid), "bash", "-c", cmd]
     return subprocess.run(full_cmd, capture_output=True, text=True, timeout=timeout)
@@ -53,7 +56,7 @@ def count_total_flows():
     return total
 
 def clear_dynamic_flows():
-
+    """Remove dynamically installed routing (pri-20) and exception (pri-110) flows."""
     for sw in ALL_SWITCHES:
         subprocess.run(
             ["ovs-ofctl", "-O", "OpenFlow13", "del-flows", sw, "priority=20"],
@@ -70,6 +73,7 @@ def mean_std(values):
     return m, s
 
 def exp1_isolation_test():
+    """Experiment 1: Verify 10 inter-slice ACL allow/block cases vs. unisolated baseline."""
     print("\n===============================================================")
     print(" [Experiment 1] Slicing Isolation Test Suite (5 Runs)")
     print("===============================================================")
@@ -125,7 +129,7 @@ def exp1_isolation_test():
     }
 
 def run_contention_pair():
-
+    """Run simultaneous 80M UDP camera flood and Staff TCP stream for 5 s via iperf3."""
     subprocess.run(["pkill", "-x", "iperf3"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(0.2)
     host_cmd("srv_web", "iperf3 -s -D -p 5201")
@@ -162,6 +166,7 @@ def run_contention_pair():
     return cam_rx_mbps, stf_mbps
 
 def exp2_bandwidth_contention():
+    """Experiment 2: Compare Staff vs. Camera throughput with and without OVS shaping."""
     print("\n===============================================================")
     print(" [Experiment 2] Guaranteed Bandwidth Under Contention (5 Runs)")
     print("===============================================================")
@@ -200,7 +205,7 @@ def exp2_bandwidth_contention():
             base_stf.append(s)
             print(f"    Run {i + 1}: Camera = {c:.2f} Mbps | Staff = {s:.2f} Mbps")
     finally:
-
+        # Restore meters, dynamic flows, controller state, and OVS HTB queues
         clear_dynamic_flows()
         subprocess.run(["systemctl", "restart", "campus-controller"], check=False)
         for sw in ALL_SWITCHES:
@@ -232,6 +237,7 @@ def exp2_bandwidth_contention():
     }
 
 def exp3_policy_change_latency():
+    """Experiment 3: Measure REST call to switch OpenFlow table-entry latency for Exam Mode."""
     print("\n===============================================================")
     print(" [Experiment 3] Time to Apply a Policy Change (5 Runs)")
     print("===============================================================")
@@ -261,6 +267,7 @@ def exp3_policy_change_latency():
     return {"runs": latencies, "mean": m, "std": s}
 
 def exp4_flow_rules_vs_hosts():
+    """Experiment 4: Count aggregate OpenFlow rules across 11 switches at 5/10/15/20 hosts."""
     print("\n===============================================================")
     print(" [Experiment 4] Number of Flow Rules vs Number of Hosts")
     print("===============================================================")
@@ -298,6 +305,7 @@ def exp4_flow_rules_vs_hosts():
     return summary
 
 def generate_plots(results):
+    """Save 150-DPI Matplotlib summary figures for Experiments 1-4."""
     os.makedirs(PLOTS_DIR, exist_ok=True)
     plt.rcParams.update({"font.size": 10})
 

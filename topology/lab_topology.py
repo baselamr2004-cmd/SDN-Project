@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+"""Mininet 2x3 grid topology with redundant loops for Common Core validation."""
 
 from mininet.topo import Topo
 from mininet.net import Mininet
@@ -8,9 +9,10 @@ from mininet.cli import CLI
 from mininet.log import setLogLevel, info
 
 class LabGridTopo(Topo):
+    """Six OpenFlow 1.3 switches (s1-s6) in a 2x3 mesh with one host per switch."""
 
     def build(self):
-
+        # Explicit hex DPIDs keep logs and REST output readable (1..6)
         switches = {}
         for i in range(1, 7):
             switches[f's{i}'] = self.addSwitch(
@@ -35,16 +37,19 @@ class LabGridTopo(Topo):
         self.addLink(hosts['h5'], switches['s3'])
         self.addLink(hosts['h6'], switches['s6'])
 
+        # Horizontal links (100 Mbps, 2 ms delay)
         self.addLink(switches['s1'], switches['s2'], cls=TCLink, bw=100, delay='2ms')
         self.addLink(switches['s2'], switches['s3'], cls=TCLink, bw=100, delay='2ms')
         self.addLink(switches['s4'], switches['s5'], cls=TCLink, bw=100, delay='2ms')
         self.addLink(switches['s5'], switches['s6'], cls=TCLink, bw=100, delay='2ms')
 
+        # Vertical links creating redundant cycles to test loop-free discovery
         self.addLink(switches['s1'], switches['s4'], cls=TCLink, bw=100, delay='2ms')
         self.addLink(switches['s2'], switches['s5'], cls=TCLink, bw=100, delay='2ms')
         self.addLink(switches['s3'], switches['s6'], cls=TCLink, bw=100, delay='2ms')
 
 def run(controller_ip='127.0.0.1', controller_port=6653):
+    """Launch Mininet attached to the external Ryu controller and open the CLI."""
     topo = LabGridTopo()
     net = Mininet(
         topo=topo,

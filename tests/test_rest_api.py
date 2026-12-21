@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+"""Smoke-test client for the Common Core REST API endpoints (/topology, /links, /flows)."""
 
 import sys
 import time
@@ -8,6 +9,7 @@ import json
 CONTROLLER_URL = "http://127.0.0.1:8080"
 
 def test_endpoints():
+    """Query each read-only Common Core endpoint and pretty-print its JSON payload."""
     print("=== Testing SDN Controller REST API ===")
 
     try:

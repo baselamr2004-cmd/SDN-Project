@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+"""Common Core OpenFlow 1.3 controller: topology discovery, routing, monitoring, REST API."""
 
 import json
 import time
@@ -27,10 +28,11 @@ except ImportError:
     from os_ken.app.wsgi import ControllerBase, WSGIApplication, route
 
 REST_INSTANCE_NAME = 'sdn_rest_api_app'
-POLL_INTERVAL = 3
-LINK_CAPACITY_BPS = 100 * 10**6
+POLL_INTERVAL = 3          # Seconds between port/flow stats requests
+LINK_CAPACITY_BPS = 100 * 10**6  # 100 Mbps reference link speed for utilization
 
 class CommonCoreController(app_manager.RyuApp):
+    """Base SDN controller implementing C1-C4 common core functions."""
     OFP_VERSIONS = [ofproto_v1_3.OFP_VERSION]
     _CONTEXTS = {'wsgi': WSGIApplication}
 
@@ -39,11 +41,13 @@ class CommonCoreController(app_manager.RyuApp):
         wsgi = kwargs['wsgi']
         wsgi.register(RestApiController, {REST_INSTANCE_NAME: self})
 
+        # Network state learned via OpenFlow events and LLDP discovery
         self.topo_graph = nx.DiGraph()
         self.datapaths = {}
         self.hosts = {}
         self.arp_table = {}
 
+        # Telemetry caches updated by periodic stats replies
         self.port_stats = {}
         self.link_utilization = {}
         self.flow_stats = {}
@@ -53,6 +57,7 @@ class CommonCoreController(app_manager.RyuApp):
 
     @set_ev_cls(ofp_event.EventOFPSwitchFeatures, CONFIG_DISPATCHER)
     def switch_features_handler(self, ev):
+        """Install priority-0 table-miss flow so unmatched packets go to the controller."""
         datapath = ev.msg.datapath
         ofproto = datapath.ofproto
         parser = datapath.ofproto_parser
@@ -67,7 +72,7 @@ class CommonCoreController(app_manager.RyuApp):
         self.logger.info(f"[C1] Switch S{dpid} connected. Table-miss entry installed.")
 
     def add_flow(self, datapath, priority, match, actions, buffer_id=None, idle_timeout=0, hard_timeout=0):
-
+        """Send an OpenFlow 1.3 FlowMod with Apply-Actions instructions."""
         ofproto = datapath.ofproto
         parser = datapath.ofproto_parser
 
@@ -129,14 +134,15 @@ class CommonCoreController(app_manager.RyuApp):
         pkt = packet.Packet(msg.data)
         eth = pkt.get_protocol(ethernet.ethernet)
 
+        # Ignore LLDP frames used internally by Ryu topology discovery
         if not eth or eth.ethertype == ether_types.ETH_TYPE_LLDP:
-
             return
 
         src_mac = eth.src
         dst_mac = eth.dst
         dpid = datapath.id
 
+        # Only learn host locations on edge ports, never on inter-switch links
         is_inter_switch = False
         for _, _, data in self.topo_graph.edges(dpid, data=True):
             if data.get('port') == in_port:
@@ -170,7 +176,7 @@ class CommonCoreController(app_manager.RyuApp):
         datapath.send_msg(out)
 
     def _handle_arp(self, datapath, in_port, pkt, arp_pkt):
-
+        """Forward ARP directly when target is known, else flood edge ports only."""
         target_ip = arp_pkt.dst_ip
         if target_ip in self.hosts:
 
@@ -184,6 +190,8 @@ class CommonCoreController(app_manager.RyuApp):
                 )
                 target_dp.send_msg(out)
                 return
+
+        # Edge-only flooding avoids broadcast loops across grid/redundant links
 
         for sw_dp in list(self.datapaths.values()):
             sw_parser = sw_dp.ofproto_parser
@@ -204,7 +212,7 @@ class CommonCoreController(app_manager.RyuApp):
                         sw_dp.send_msg(out)
 
     def _install_shortest_path(self, src_ip, dst_ip, src_dpid, dst_dpid, dst_out_port, msg):
-
+        """Compute hop-count shortest path and install destination-IP flow rules in reverse."""
         try:
             path = nx.shortest_path(self.topo_graph, source=src_dpid, target=dst_dpid)
         except (nx.NetworkXNoPath, nx.NodeNotFound):
@@ -239,6 +247,7 @@ class CommonCoreController(app_manager.RyuApp):
         first_dp.send_msg(out)
 
     def _monitor_loop(self):
+        """Periodically poll all connected switches for port and flow statistics."""
         while True:
             for dp in list(self.datapaths.values()):
                 self._request_stats(dp)
@@ -255,6 +264,7 @@ class CommonCoreController(app_manager.RyuApp):
 
     @set_ev_cls(ofp_event.EventOFPPortStatsReply, MAIN_DISPATCHER)
     def port_stats_reply_handler(self, ev):
+        """Compute per-link TX throughput and utilization % from consecutive byte deltas."""
         dpid = ev.msg.datapath.id
         now = time.time()
 
@@ -303,6 +313,7 @@ class CommonCoreController(app_manager.RyuApp):
         self.flow_stats[f"S{dpid}"] = flows
 
 class RestApiController(ControllerBase):
+    """Lightweight read-only REST endpoints (/topology, /links, /flows)."""
     def __init__(self, req, link, data, **config):
         super(RestApiController, self).__init__(req, link, data, **config)
         self.app = data[REST_INSTANCE_NAME]
