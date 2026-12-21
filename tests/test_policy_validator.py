@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Unit tests for Track 3 static YAML policy validator (policy_validator.py)."""
+"""Unit tests for Track 3 static YAML policy validator (policy_validator.py).
+
+Run: python3 -m unittest tests/test_policy_validator.py -v
+"""
 
 import os
 import sys
